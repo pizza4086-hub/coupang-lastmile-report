@@ -265,7 +265,7 @@ const q=new URLSearchParams(location.search);const EMBED=q.has('embed');
 if(q.has('render')){document.body.classList.add('render');render(0)}
 else{
   const aud=document.getElementById('aud'),play=document.getElementById('play'),mus=document.getElementById('music');
-  if(EMBED){aud.play=()=>Promise.resolve();mus.style.display='none'}
+  const tell=m=>{if(EMBED){try{parent.postMessage({bgm:m},'*')}catch(e){}}};
   let t=0,playing=false,last=0,music=true;
   const chips=document.getElementById('chips');
   NAMES.forEach((n,i)=>{const b=document.createElement('button');b.textContent=`${i+1}. ${n}`;b.onclick=()=>seek(SC[i]);chips.appendChild(b)});
@@ -274,8 +274,8 @@ else{
   function draw(){render(t);document.getElementById('bari').style.width=(t/DUR*100)+'%';document.getElementById('time').textContent=mm(t)+' / '+mm(DUR);
     let sc=0;for(let i=0;i<6;i++)if(t>=SC[i])sc=i;[...chips.children].forEach((b,i)=>b.classList.toggle('on',i===sc))}
   function loop(now){if(playing){const dt=(now-last)/1000;last=now;t+=dt*parseFloat(document.getElementById('rate').value);if(t>=DUR){t=DUR-.01;pause()}draw()}requestAnimationFrame(loop)}
-  function start(){if(t>=DUR-.05)seek(0);playing=true;last=performance.now();play.textContent='❚❚ 일시정지';if(music){aud.play().catch(()=>{})}}
-  function pause(){playing=false;play.textContent='▶ 재생';aud.pause()}
+  function start(){if(t>=DUR-.05)seek(0);playing=true;last=performance.now();play.textContent='❚❚ 일시정지';tell('pause');if(music){aud.play().catch(()=>{})}}
+  function pause(){playing=false;play.textContent='▶ 재생';aud.pause();tell('resume')}
   play.onclick=()=>playing?pause():start();
   document.getElementById('restart').onclick=()=>{seek(0);start()};
   mus.onclick=()=>{music=!music;mus.classList.toggle('on',music);mus.textContent=music?'♪ 배경음악 켜짐':'♪ 배경음악 꺼짐';if(!music)aud.pause();else if(playing)aud.play().catch(()=>{})};

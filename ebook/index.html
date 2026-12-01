@@ -1,0 +1,269 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>쿠팡 라스트마일 배송 지연 분석 · E-Book</title>
+<meta name="description" content="쿠팡 라스트마일 배송 지연의 원인 분석과 개선 방안 - 페이지를 넘겨 읽는 e-book">
+<style>
+:root{--bg:#0b1020;--ink:#e8eefc;--mut:#94a3b8;--cy:#22d3ee;--vi:#a78bfa;--glass:rgba(22,30,58,.72);--line:rgba(255,255,255,.14)}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%}
+body{background:var(--bg);color:var(--ink);font-family:"Noto Sans KR","Malgun Gothic","Apple SD Gothic Neo","Noto Sans CJK KR",sans-serif;overflow:hidden;display:flex;flex-direction:column}
+.bgfx{position:fixed;inset:0;z-index:-1;background:radial-gradient(circle at 20% 10%,#16224d 0%,#0b1020 55%,#080b18 100%)}
+.bgfx i{position:absolute;border-radius:50%;filter:blur(90px);opacity:.45;animation:fl 22s infinite ease-in-out}
+.bgfx i:nth-child(1){width:420px;height:420px;background:#2563eb;left:-120px;top:-120px}
+.bgfx i:nth-child(2){width:520px;height:520px;background:#7c3aed;right:-160px;bottom:-180px;animation-delay:-7s}
+.bgfx i:nth-child(3){width:300px;height:300px;background:#06b6d4;left:45%;top:55%;opacity:.25;animation-delay:-12s}
+@keyframes fl{0%,100%{transform:translate(0,0)}50%{transform:translate(40px,-40px)}}
+header{display:flex;flex-wrap:wrap;align-items:center;gap:10px;padding:12px 18px;background:var(--glass);backdrop-filter:blur(14px);border-bottom:1px solid var(--line)}
+header h1{font-size:16px;font-weight:700;letter-spacing:-.2px;margin-right:auto;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+header h1 span{color:var(--cy)}
+.btn{font:600 13px inherit;font-family:inherit;color:var(--ink);background:rgba(255,255,255,.08);border:1px solid var(--line);border-radius:999px;padding:8px 14px;cursor:pointer;display:inline-flex;gap:6px;align-items:center;text-decoration:none;white-space:nowrap}
+.btn:hover{border-color:var(--cy)}.btn.on{background:var(--cy);color:#04121a;border-color:var(--cy)}
+.btn:focus-visible,.nav:focus-visible,input:focus-visible{outline:2px solid var(--cy);outline-offset:2px}
+main{flex:1;min-height:0;display:flex;align-items:center;justify-content:center;position:relative;padding:14px 56px}
+.nav{position:absolute;top:50%;transform:translateY(-50%);width:46px;height:46px;border-radius:50%;border:1px solid var(--line);background:var(--glass);color:var(--ink);font-size:22px;cursor:pointer;z-index:5}
+.nav:hover{background:var(--cy);color:#04121a}.nav:disabled{opacity:.25;cursor:default}
+#prev{left:8px}#next{right:8px}
+.persp{perspective:2600px}
+#book{position:relative;transition:transform .8s cubic-bezier(.45,.05,.2,1);touch-action:pan-y;user-select:none}
+.leaf{position:absolute;left:50%;top:0;width:50%;height:100%;transform-origin:left center;transform-style:preserve-3d;transition:transform .9s cubic-bezier(.45,.05,.2,1)}
+.leaf.flipped{transform:rotateY(-180deg)}
+.face{position:absolute;inset:0;backface-visibility:hidden;-webkit-backface-visibility:hidden;background:#fff;overflow:hidden}
+.face img{width:100%;height:100%;display:block;object-fit:fill;pointer-events:none;-webkit-user-drag:none}
+.face.front{box-shadow:inset 14px 0 18px -14px rgba(0,0,0,.35),0 10px 40px rgba(0,0,0,.45);border-radius:0 6px 6px 0}
+.face.back{transform:rotateY(180deg);box-shadow:inset -14px 0 18px -14px rgba(0,0,0,.35);border-radius:6px 0 0 6px}
+.single .face.back{display:none}.single .leaf{left:0;width:100%}.single .face.front{border-radius:6px}
+.card{width:100%;height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:12%;gap:14px}
+.card.dark{background:linear-gradient(135deg,#0b1230,#241a54);color:#fff}
+.card h2{font-size:clamp(14px,2.2vw,26px);line-height:1.4}.card p{font-size:clamp(10px,1.1vw,14px);color:#94a3b8;line-height:1.7}
+.card .bar{width:60px;height:4px;border-radius:2px;background:linear-gradient(90deg,#22d3ee,#a78bfa)}
+.card.light{background:#fafbff;color:#1f3a5f}
+.shadow-spine{position:absolute;left:50%;top:0;bottom:0;width:30px;margin-left:-15px;background:linear-gradient(90deg,transparent,rgba(0,0,0,.28),transparent);pointer-events:none;z-index:9999;transition:opacity .4s}
+footer{display:flex;align-items:center;gap:14px;padding:10px 20px 14px;background:var(--glass);backdrop-filter:blur(14px);border-top:1px solid var(--line)}
+#info{min-width:120px;font-size:13px;color:var(--mut);font-variant-numeric:tabular-nums}
+input[type=range]{flex:1;accent-color:var(--cy)}
+.hint{font-size:12px;color:var(--mut);white-space:nowrap}
+/* overlays */
+.ov{position:fixed;inset:0;z-index:50;display:flex;align-items:center;justify-content:center;background:rgba(5,8,20,.82);backdrop-filter:blur(8px)}
+.ov[hidden]{display:none}
+.panel{background:#10173a;border:1px solid var(--line);border-radius:20px;padding:22px;max-width:min(92vw,900px);width:100%;max-height:88vh;overflow:auto}
+.panel h2{font-size:18px;margin-bottom:14px}
+.toc a{display:flex;justify-content:space-between;gap:12px;padding:11px 14px;border-radius:10px;color:var(--ink);text-decoration:none;cursor:pointer;font-size:15px}
+.toc a:hover,.toc a:focus-visible{background:rgba(34,211,238,.14);outline:none}.toc a span{color:var(--mut)}
+.close{float:right}
+video{width:100%;border-radius:12px;background:#000;display:block}
+#start{flex-direction:column;gap:18px;text-align:center;background:radial-gradient(circle at 50% 40%,#1b2a66,#070a18)}
+#start h2{font-size:clamp(22px,4vw,40px);line-height:1.35}
+#start p{color:var(--mut);font-size:14px}
+#startBtn{font:700 18px inherit;font-family:inherit;padding:16px 34px;border-radius:999px;border:0;cursor:pointer;color:#04121a;background:linear-gradient(90deg,var(--cy),var(--vi));box-shadow:0 10px 40px rgba(34,211,238,.35)}
+#startBtn:hover{filter:brightness(1.1)}
+.chap{display:flex;gap:8px;overflow-x:auto;padding:9px 18px;background:rgba(10,15,36,.65);border-bottom:1px solid var(--line);scrollbar-width:thin}
+.chap button{flex:0 0 auto;font:600 13px inherit;font-family:inherit;color:var(--mut);background:transparent;border:1px solid var(--line);border-radius:999px;padding:6px 13px;cursor:pointer;white-space:nowrap}
+.chap button:hover{color:var(--ink);border-color:var(--cy)}
+.chap button.on{background:linear-gradient(90deg,var(--cy),var(--vi));color:#04121a;border-color:transparent}
+.chap button:focus-visible{outline:2px solid var(--cy);outline-offset:2px}
+.tools{display:flex;gap:8px;flex-wrap:wrap}
+.btn.sm{padding:6px 11px;font-size:12.5px}
+.btn.bm.on{background:#fbbf24;color:#2a1c00;border-color:#fbbf24}
+.sres a{display:block;padding:11px 14px;border-radius:10px;color:var(--ink);text-decoration:none;cursor:pointer;font-size:14px;line-height:1.55}
+.sres a:hover,.sres a:focus-visible{background:rgba(34,211,238,.14);outline:none}
+.sres a b{color:var(--cy)}.sres a em{font-style:normal;background:rgba(251,191,36,.35);border-radius:3px;padding:0 2px}
+.sres small{color:var(--mut)}
+#q{width:100%;padding:12px 14px;border-radius:12px;border:1px solid var(--line);background:rgba(255,255,255,.07);color:var(--ink);font:500 15px inherit;font-family:inherit;margin-bottom:10px}
+#zbody{display:flex;gap:10px;justify-content:center;align-items:flex-start;overflow:auto;max-height:70vh;padding:4px}
+#zbody img{flex:none;background:#fff;border-radius:4px;box-shadow:0 6px 24px rgba(0,0,0,.5)}
+.toast{position:fixed;left:50%;bottom:78px;transform:translateX(-50%);background:rgba(16,23,58,.96);border:1px solid var(--cy);color:var(--ink);padding:10px 18px;border-radius:999px;font-size:14px;z-index:80;opacity:0;pointer-events:none;transition:opacity .3s}
+.toast.show{opacity:1}
+.kbd{display:inline-block;border:1px solid var(--line);border-radius:6px;padding:1px 7px;font-size:12px;background:rgba(255,255,255,.07)}
+@media (max-width:720px){footer{flex-wrap:wrap;gap:8px;padding:8px 12px 12px}footer input[type=range]{flex:1 1 60%}.tools{flex-basis:100%;justify-content:center;gap:6px}.btn.sm{padding:6px 9px;font-size:12px}main{padding:10px 8px}.nav{width:38px;height:38px;font-size:18px}.hint{display:none}header h1{font-size:14px;flex-basis:100%}}
+@media (prefers-reduced-motion:reduce){.leaf,#book{transition-duration:.01s}}
+</style>
+</head>
+<body>
+<div class="bgfx"><i></i><i></i><i></i></div>
+<header>
+  <h1><span>●</span> 쿠팡 라스트마일 배송 지연의 원인 분석과 개선 방안</h1>
+  <button class="btn" id="tocBtn">☰ 목차</button>
+  <button class="btn" id="vidBtn">▶ 모션 영상</button>
+  <button class="btn on" id="musicBtn" aria-pressed="true">♪ 배경음악 켜짐</button>
+  <a class="btn" href="report.pdf" download>⬇ PDF</a>
+  <button class="btn" id="fsBtn">⛶ 전체화면</button>
+  <a class="btn" href="../index.html">⌂ 홈</a>
+</header>
+<nav class="chap" id="chap" aria-label="챕터 바로가기"></nav>
+<main id="stage">
+  <button class="nav" id="prev" aria-label="이전 페이지">‹</button>
+  <div class="persp"><div id="book"></div></div>
+  <button class="nav" id="next" aria-label="다음 페이지">›</button>
+</main>
+<footer>
+  <span id="info">표지</span>
+  <input type="range" id="slider" min="0" max="10" value="0" aria-label="페이지 이동">
+  <div class="tools"><button class="btn sm" id="searchBtn">🔍 검색</button><button class="btn sm bm" id="bmBtn" aria-pressed="false">☆ 책갈피</button><button class="btn sm" id="bmList">📑 책갈피 목록</button><button class="btn sm" id="zoomBtn">＋ 확대</button><button class="btn sm" id="helpBtn">? 도움말</button></div>
+</footer>
+
+<div class="ov" id="tocOv" hidden><div class="panel"><button class="btn close" data-close>닫기 ✕</button><h2>목차</h2><div class="toc" id="toc"></div></div></div>
+<div class="ov" id="vidOv" hidden><div class="panel"><button class="btn close" data-close>닫기 ✕</button><h2>모션 영상 · 쿠팡 라스트마일 배송 지연</h2><video id="vid" controls playsinline preload="none" src="../motion/motion_effect.mp4"></video><p style="margin-top:12px;font-size:13px;color:var(--mut)">조작이 되는 버전은 <a style="color:var(--cy)" href="../motion/index.html">모션 이펙트 페이지</a>에서 볼 수 있어요.</p></div></div>
+<div class="ov" id="searchOv" hidden><div class="panel"><button class="btn close" data-close>닫기 ✕</button><h2>본문 검색</h2><input id="q" type="search" placeholder="예: 엘리베이터, 공동현관, AUC" autocomplete="off"><div class="sres" id="sres"><small>두 글자 이상 입력하세요.</small></div></div></div>
+<div class="ov" id="bmOv" hidden><div class="panel"><button class="btn close" data-close>닫기 ✕</button><h2>책갈피</h2><div class="sres" id="bmres"></div></div></div>
+<div class="ov" id="zoomOv" hidden><div class="panel" style="max-width:96vw"><button class="btn close" data-close>닫기 ✕</button><h2>확대 보기</h2><div class="tools" style="margin-bottom:10px"><button class="btn sm" id="zout">－ 축소</button><button class="btn sm" id="zin">＋ 확대</button><span id="zlev" style="align-self:center;color:var(--mut);font-size:13px">100%</span></div><div id="zbody"></div></div></div>
+<div class="ov" id="helpOv" hidden><div class="panel" style="max-width:560px"><button class="btn close" data-close>닫기 ✕</button><h2>사용 방법</h2><div style="line-height:2;font-size:15px"><span class="kbd">←</span> <span class="kbd">→</span> 페이지 넘기기 · <span class="kbd">Home</span> <span class="kbd">End</span> 처음/끝<br>위쪽 <b>챕터 버튼</b>을 누르면 해당 장으로 바로 이동<br><span class="kbd">/</span> 본문 검색 · <span class="kbd">B</span> 책갈피 · <span class="kbd">M</span> 음악 · <span class="kbd">Esc</span> 닫기<br>책 모서리를 클릭하거나 좌우로 드래그해서 넘길 수 있어요.<br>마지막으로 읽은 쪽은 자동 저장되어 다음에 이어서 읽습니다.</div></div></div>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+<div class="ov" id="start">
+  <h2>쿠팡 라스트마일<br>배송 지연의 원인 분석과 개선 방안</h2>
+  <p>AI스마트워크 기말과제 · 페이지를 넘겨 읽는 e-book</p>
+  <button id="startBtn">📖 책 펼치기 (배경음악 재생)</button>
+  <p>소리가 나옵니다. 오른쪽 위 버튼으로 끌 수 있어요.</p>
+</div>
+<audio id="aud" src="../assets/bgm_calm.mp3" loop preload="auto"></audio>
+
+<script>
+const PAGES=16, RATIO=297/210;
+const CHAPTERS=[['표지',1,'표지'],['목차',2,'목차'],['1. 요약',3,'1 요약'],['2. 문제 정의',4,'2 문제 정의'],['3. 데이터와 분석 방법',5,'3 데이터·방법'],['4. 배송 지연의 패턴',6,'4 지연 패턴'],['5. 현장 통념 검증',7,'5 통념 검증'],['6. 요인 분석과 예측 모델',8,'6 요인·모델'],['7. 지연의 대가',12,'7 지연의 대가'],['8. 해결안 설계와 기대효과',13,'8 해결안'],['9. 결론 및 한계',15,'9 결론·한계'],['부록. 생성형 AI 활용 내역',16,'부록 AI 활용']];
+const TXT={"1": "쿠팡 PBL 분석 보고서 쿠팡 라스트마일 배송 지연의 원인 분석과 개선 방안 주문 20,000 건으로 본 지연의 구조와 데이터 기반 해결안 분석 주제: P2 라스트마일 배송 지연 데이터 기간: 2026-04-01 ~ 2026-06-30 이름: 김수진 학번: 20253205 작성일: 2026 년 12 월 1", "2": "목차 1. 요약 2. 문제 정의 3. 데이터와 분석 방법 4. 배송 지연의 패턴 5. 현장 통념 검증 6. 요인 분석과 예측 모델 7. 지연의 대가 8. 해결안 설계와 기대효과 9. 결론 및 한계 부록 A. 생성형 AI 활용 내역 2", "3": "1. 요약 핵심 결론. 분석 대상 20,000 건 중 2,115 건(10.6%)이 지연되었고, 지연 건의 평균 지연 시간은 68.7 분이다. 지연은 무작위로 퍼져 있지 않고 배송지 수, 직전 배송지와의 거리, 악천후, 도서산간·농촌 지역, 공동현관 출입 제한에 집중된다.  지연은 곧 불만이다. 정시 배송의 평균 평점은 4.71 점, 지연 배송은 3.01 점이며, CS 불만 접수율은 2.8% 에서 41.7%로 약 15 배 높아진다.  가장 큰 두 요인은 업무량과 거리다. 하루 배송지 수가 263 곳 이상이면 지연율이 16.7%로, 200 곳 이하 (5.7%)의 약 3 배이다. 직전 배송지와 5km 를 넘으면 29.3%이다.  통념은 절반만 맞았다. 상자 무게는 지연과 무관했다. 엘리베이터는 단순 비교에서는 차이가 없었으나, 주거 유형을 통제하면 있는 쪽의 지연 위험이 낮았다(OR 0.68). 공동현관 출입 제한은 지연율을 9.4%에서 16.1%로 높였다.  예측으로 개입 대상을 좁힐 수 있다. 출발 전에 알 수 있는 정보만으로 만든 모델(AUC 0.732)은 위험 상위 20% 주문에서 전체 지연의 45.0%를 포착한다.  세 가지 해결안을 동시에 적용하면 지연율이 10.6%에서 약 8.46%로 내려가(상대 20.2% 감소), 2 만 건당 약 429 건의 지연과 167 건의 CS 불만을 줄일 수 있다는 것이 모델 기반 추정이다. ※ 해결안의 효과 크기는 가정값을 둔 시뮬레이션이며 인과효과가 아닌 연관성에 기초한다. 현장 시범 운영으로 검증해야 한다. 3", "4": "2. 문제 정의 쿠팡의 로켓배송은 빠르고 정확한 도착이 핵심 가치이다. 주문 한 건의 지연은 단순한 시간 손실이 아니라 평점 하락, CS 문의 증가, 재구매 이탈로 이어지는 비용이다. 특히 라스트마일(물류센터를 떠나 고객 문 앞에 도착하는 마지막 구간)은 날씨, 건물 구조, 기사 숙련도 등 통제하기 어려운 변수가 많아 지연이 가장 많이 발생하는 구간이다. 2.1 분석 질문 Q1 어떤 지역·날씨·시간대·건물에서 지연이 집중되는가? Q2 현장에서 흔히 말하는 지연 원인(엘리베이터, 무거운 상자 등)은 데이터로 확인되는가? Q3 주문 접수·출발 시점에 알 수 있는 정보로 지연을 미리 예측할 수 있는가? Q4 지연은 고객 경험(평점, CS)에 얼마나 큰 대가를 치르게 하는가? Q5 어떤 개선책이 어느 정도의 지연을 줄일 수 있는가? 2.2 접근 방식 기술통계로 지연의 분포를 파악하고, 카이제곱 검정으로 통념을 검증한 뒤, 로지스틱 회귀로 다른 변수를 통제한 요인별 영향(오즈비)을 추정한다. 이어 그래디언트 부스팅 모델로 예측력을 확인하고, 마지막으로 해결안별 효과를 시뮬레이션한다. 목표는 정확한 예측 자체가 아니라 현장이 바로 쓸 수 있는 개입 지점을 찾는 것이다. 4", "5": "3. 데이터와 분석 방법 3.1 데이터 제공된 P2 데이터는 2026-04-01 ~ 2026-06-30 사이의 배송 20,000 건이며 19 개 변수로 구성된다. 지연 여부 (delayed)가 분석 대상 변수이다. 표 1. 변수 구성 구분 변수 설명 지역·건물 region_type, housing_type, 지역 유형, 주거 유형, 엘리베이터, has_elevator, entrance_restricted 공동현관 출입 제한 driver_type, 고용 형태, 경력, 당일 배송지 수, 직전 driver_tenure_months, 배송지와 거리 기사·경로 route_stops, distance_from_prev_km 주문·환경 time_slot, weather, 시간대, 날씨, 상자 무게, 신선식품, package_weight_kg, is_fresh, 월요일 여부 is_monday 결과 delayed, delay_minutes, 지연 여부와 시간, 평점, CS 불만 customer_rating, cs_complaint 3.2 데이터 누수 방지 예측 모델에는 지연이 발생한 뒤에 알 수 있는 변수(delay_minutes, customer_rating, cs_complaint)를 넣지 않았다. 이 변수들은 결과를 거의 그대로 알려 주어 예측력을 부풀리기 때문이다. 이 세 변수는 7 장(지연의 대가)에서 결과 지표로만 사용했다. 3.3 분석 도구  Python(pandas, scipy, scikit-learn, matplotlib)으로 분석과 시각화를 수행했다.  요인 분석: 로지스틱 회귀(95% 신뢰구간은 헤세 행렬로 계산). 예측: HistGradientBoosting 과 순열 중요도.  평가: ROC-AUC, 위험도 십분위별 실제 지연율, 상위 N% 포착률(lift). ※ xgboost 와 shap 은 분석 환경에 설치되지 않아 scikit-learn 모델로 대체했다. 같은 스크립트를 두 패키지가 설치된 환경에서 실행하면 SHAP 그림이 추가로 생성되며 수치가 약간 달라질 수 있다. 5", "6": "4. 배송 지연의 패턴 전체 지연율은 10.6%이다. 그러나 조건에 따라 5.7%에서 35.5%까지 크게 달라진다. 4.1 지역과 날씨 그림 1. 지역 유형별·날씨별 지연율 도서산간의 지연율은 35.5%로 서울도심(8.3%)의 4 배 이상이고, 읍면농촌도 19.7%로 높다. 날씨에서는 폭우 (20.9%)와 눈(20.2%)이 평상시(맑음 9.7%)의 2 배 이상이다. 흥미롭게도 비와 폭염은 맑은 날과 차이가 거의 없어, 배송에 실제로 영향을 주는 것은 일상적 기상이 아니라 폭우와 눈 같은 극한 조건임을 알 수 있다. 4.2 기사 유형, 주거 유형, 시간대 그림 2. 기사 유형·주거 유형·시간대별 지연율 위탁 기사의 지연율은 13.8%로 직고용(7.9%)보다 높다. 주거 유형에서는 아파트가 12.2%로 가장 높고 오피스텔이 6.3%로 가장 낮다. 시간대는 새벽배송(11.6%)과 야간배송(11.0%)이 주간(9.3%)보다 높다. 다만 이 비교는 다른 요인이 섞여 있다. 예를 들어 위탁 기사가 배송지 수가 많은 구역을 맡았다면 고용 형태 자체의 효과로 해석할 수 없다. 이는 6 장의 다변량 분석에서 다시 확인한다. 6", "7": "5. 현장 통념 검증 현장에서 자주 언급되는 네 가지 지연 원인을 카이제곱 검정으로 확인했다. 그림 3. 현장 통념별 지연율 비교(없음 vs 있음) 표 2. 통념 검증 결과 (지연율 %) 통념 없음(%) 있음(%) p-값 판정 엘리베이터 10.3 10.7 0.45 차이 없음 상자 무게(5kg 기준) 10.6 10.6 0.96 차이 없음 공동현관 출입 제한 9.4 16.1 <0.001 유의미 월요일 10.2 12.6 <0.001 유의미 5.1 엘리베이터의 반전 엘리베이터가 있는 건물과 없는 건물의 단순 지연율은 거의 같다(10.7% 대 10.3%, p=0.45). 그러나 이것이 \" 엘리베이터는 무관하다\"는 뜻은 아니다. 아파트와 오피스텔은 모두 엘리베이터가 있는데, 아파트는 지연율이 가장 높은 유형(12.2%)이다. 엘리베이터가 있는 건물에 지연이 많은 아파트가 몰려 있어 효과가 가려진 것이다. 주거 유형 등을 통제한 로지스틱 회귀에서 엘리베이터의 오즈비는 0.68(95% CI 0.54–0.86)로, 같은 조건이라면 엘리베이터가 있는 쪽의 지연 위험이 약 32% 낮았다. 단순 비교만으로 결론을 내렸다면 잘못된 판단을 했을 사례이다. 5.2 소결  상자 무게: 통제 후에도 영향이 작아(+5kg 당 OR 1.08, p=0.10) 무게 때문에 지연된다는 통념은 지지되지 않는다.  공동현관 출입 제한: 지연율이 약 1.7 배, 통제 후 OR 1.82 로 가장 분명한 건물 요인이다. 운영으로 개선 가능한 요인이라 해결안으로 연결한다.  월요일: 주말 적체의 영향으로 해석되며 OR 1.28 이다. 8", "8": "6. 요인 분석과 예측 모델 6.1 업무량과 거리: 가장 큰 두 요인 그림 4. 직전 배송지 거리와 하루 배송지 수에 따른 지연율 직전 배송지와의 거리가 1km 이하이면 8.1%, 5km 를 넘으면 29.3%이다. 하루 배송지 수는 200 곳 이하 5.7% 에서 263 곳 이상 16.7%로 단조롭게 증가한다. 한계 용량이 있는 것이 아니라 업무량이 늘 때마다 위험이 계속 쌓이는 구조이다. 6.2 경력과 업무량의 상호작용 10", "9": "그림 5. 경력 × 배송지 수 지연율(%) 경력이 짧을수록 지연율이 높지만(6 개월 이하 12.8% → 25 개월 이상 9.7%) 그 차이는 업무량 차이에 비해 작다. 같은 경력 안에서도 배송지가 200 곳 이하에서 281 곳 이상으로 늘면 지연율이 3 배 안팎으로 뛴다. 신입의 281 곳 이상 지연율(20.0%)이 가장 높다. 업무량 상한을 경력별로 차등하자는 해결안 1 의 근거이다. 6.3 다변량 분석: 오즈비 그림 6. 로지스틱 회귀 오즈비(95% 신뢰구간) 다른 변수를 통제한 뒤에도 영향이 큰 요인은 도서산간(OR 4.29), 폭우(2.71), 눈(2.59), 읍면농촌(2.24), 공동현관 출입 제한(1.82)이다. 배송지 수는 20 곳 늘 때마다 25%, 직전 거리는 1km 마다 8% 지연 위험이 커진다. 고용 형태의 효과는 통제 후 OR 1.12(p=0.0497)로 크게 줄어, 앞서 본 위탁·직고용 차이의 상당 부분이 업무량 등 다른 조건의 차이에서 나옴을 시사한다. 11", "10": "6.4 예측 모델 성능 그림 7. ROC 곡선(왼쪽)과 순열 중요도(오른쪽) 출발 전에 알 수 있는 정보만으로 만든 모델의 성능은 로지스틱 회귀 AUC 0.732, HistGradientBoosting AUC 0.72 이다. 복잡한 모델이 단순한 모델보다 낫지 않았다는 점은, 지연의 구조가 비교적 단순하고 선형에 가깝다는 뜻이며 해석 가능한 모델로도 충분하다는 근거이다. 순열 중요도 상위는 배송지 수(0.0852), 직전 거리(0.0611), 공동현관 출입 제한, 폭우, 눈 순이다. 6.5 위험도 순위화 그림 8. 예측 위험도 십분위별 실제 지연율 표 3. 위험 상위 주문의 지연 포착 성과 상위 구간 지연 포착률(%) 적중률(%) lift top10% 28.4 30.0 2.84 top20% 45.0 23.8 2.25 top30% 56.7 20.0 1.89 12", "11": "위험도 최상위 10% 구간의 실제 지연율은 30.0%, 최하위 10%는 2.2%로 약 14 배 차이가 난다. 상위 20%만 관리해도 전체 지연의 45.0%를 다룰 수 있어 한정된 인력을 고위험 주문에 집중하는 전략이 타당하다. ※ AUC 0.7 대는 \"지연을 정확히 맞힌다\"는 수준이 아니라 \"위험이 높은 곳을 가려낸다\"는 수준이다. 따라서 모델의 용도는 개별 주문의 확정 예측이 아니라 우선순위 선정이다. 13", "12": "7. 지연의 대가 그림 9. 지연 여부에 따른 평점과 CS 불만 접수율 지연 배송의 평균 평점은 3.01 점으로 정시 배송(4.71 점)보다 1.7 점 낮다. CS 불만 접수율은 2.8%에서 41.7% 로 치솟는다. 지연 건 중 신선식품은 50.3%가 불만을 접수해 비신선식품(38.3%)보다 높다. 상하기 쉬운 상품일수록 지연의 체감 피해가 크다는 뜻이다. 지연 한 건은 약 42%의 확률로 CS 문의를 만든다. 따라서, 지연을 줄이는 일은 배송 품질 개선이자 CS 인력 비용 절감이기도 하다. 2 만 건당 지연이 100 건 줄면 CS 불만은 약 39 건 줄어드는 셈이다(41.7% − 2.8% 기준). ※ 평점·CS 는 지연 이후에 생기는 결과 변수이므로 예측 모델에는 사용하지 않았다(3.2 절). 14", "13": "8. 해결안 설계와 기대효과 분석에서 확인된 운영으로 바꿀 수 있는 요인(배송지 수, 공동현관 출입, 위험 주문 관리)에 맞춰 세 가지 해결안을 설계했다. 날씨와 지역은 통제할 수 없으므로 대응 시점을 앞당기는 방식으로 접근한다. 8.1 해결안 표 4. 해결안 개요 해결안 내용 근거 ① 배송지 수 상한제 신입(경력 6 개월 이하) 하루 232 곳, 배송지 수 +20 곳당 OR 1.25, 263 곳 전체 280 곳을 상한으로 설정하고 이상 지연율 16.7% 초과분은 인근 기사에게 재배분 ② 공동현관 사전등록 주문 시 출입 방법(비밀번호·경비실 출입 제한 시 지연율 9.4% → 16.1%, 호출 등)을 필수 입력받아 제한 건의 OR 1.82 50%를 사전 해소 ③ 고위험 사전 알림 예측 모델로 당일 상위 20% 위험 주문을 상위 20%가 전체 지연의 45% 포착 출발 전에 표시하고 경로 조정·사전 연락 수행 8.2 기대효과(모델 기반 시뮬레이션) 그림 10. 해결안별 지연율과 지연·CS 감소 건수(2 만 건 기준) 표 5. 해결안별 기대효과 구분 지연율(%) 상대 감소(%) 지연 감소(건) CS 불만 감소(건) 현재 10.6 - - - ① 배송지 수 상한 10.03 5.4 115 45 ② 공동현관 사전등록 10.2 3.8 81 32 ③ 고위험 사전 알림 9.27 12.6 267 104 ①+②+③ 동시 적용 8.46 20.2 429 167 15", "14": "효과는 ③이 가장 크고, 세 가지를 합치면 지연율이 10.6%에서 8.46%로 내려간다. ① 과 ②는 비용이 작고 즉시 도입할 수 있다는 장점이 있다. 8.3 단계별 로드맵 표 6. 도입 로드맵 단계 기간 내용 1 단계 1~2 개월 공동현관 사전등록 항목 추가, 신입 배송지 수 상한 시범 적용(일부 센터) 2 단계 3~4 개월 위험 모델을 센터 시스템에 연결해 고위험 주문 사전 표시, A/B 테스트로 효과 측정 3 단계 5~6 개월 효과가 확인된 안을 전국 확대하고 모델을 월 단위로 재학습 16", "15": "9. 결론 및 한계 9.1 결론  배송 지연(10.6%)은 업무량(배송지 수), 이동 거리, 극한 날씨, 외곽 지역, 공동현관 출입 제한에서 집중적으로 발생한다.  엘리베이터와 같이 단순 비교로는 보이지 않던 효과가 다변량 분석에서 드러났고, 상자 무게는 통념과 달리 무관했다. 데이터 없이 현장 감각만으로 대책을 세우면 엇나갈 수 있다.  지연은 평점과 CS 불만으로 직결되며 신선식품에서 피해가 가장 크다.  세 가지 운영 개선을 결합하면 지연을 약 20% 줄일 수 있다는 것이 모델 기반 추정이다. 9.2 한계  연관성이지 인과가 아니다. 관측 데이터의 분석이므로 해결안의 효과는 A/B 테스트로 확인해야 한다.  시뮬레이션의 가정값. \"제한 건 50% 해소\", \"상위 20%의 30% 예방\"은 임의로 둔 가정이며 결과는 가정에 비례해 달라진다.  예측력의 한계. AUC 0.73 은 우선순위용으로는 유용하나 개별 확정 예측으로는 부족하다. 교통 상황, 기사 컨디션 등 미관측 변수가 있을 가능성이 크다.  기간·데이터의 범위. 3 개월 데이터이므로 계절성은 반영되지 않았다. 17", "16": "부록. 생성형 AI 활용 내역 본 보고서는 생성형 AI(Claude)와 협업해 제작했다. 분석 설계, 코드 작성, 본문 집필은 Claude 가 수행했고 주제 선택과 방향 결정은 학습자가 했다. 표지 이미지는 이미지 생성 AI 에서 아래 프롬프트 C 로 생성한다. 표 7. 사용한 AI·서비스 구분 서비스·주소 용도 문서·분석 Claude (https://claude.ai) 데이터 분석 코드, 보고서 본문, 차트 제작 표지 이미지 Gemini 표지 이미지 1 장 (https://gemini.google.com) 프롬프트 . 보고서 제작 너는 물류·이커머스 분야 보고서를 쓰는 컨설턴트야. 분석 결과를 바탕으로 쿠팡 라스트마일 배송 지연 분석 보고서를 만들어 줘. 구성은 표지 → 목차 → 1. 요약 → 2. 문제 정의 → 3. 데이터와 분석 방법 → 4. 배송 지연의 패턴 → 5. 현장 통념 검증 → 6. 요인 분석과 예측 모델 → 7. 지연의 대가 → 8. 해결안 설계와 기대효과 → 9. 결론 및 한계 → 부록(AI 활용 내역, 재현 방법). 약 15~20 쪽, 학술·보고서형, 차분한 톤, 표와 그래프 중심. 모든 그래프와 표 아래에 \"무엇을 보여주는지 + 그래서 무엇을 의미하는지\"를 해석 문장으로 붙여줘. [제약 조건] ① 수치는 results.json 에 있는 값만 사용하고 임의로 만들지 마. ② 연관성과 인과를 구분하고, 시뮬레이션의 가정값은 가정이라고 명시해. ③ 분석의 한계를 반드시 쓰고, 통념 검증에서 반대 결과가 나온 항목(엘리베이터) 은 이유까지 설명해줘. ④ 보고서에는 이미지가 1 개 이상 포함돼야 해. [출력 형식] 쪽 번호와 목차가 있는 PDF, 그리고 수정이 가능한 Word 파일. 18"};
+const $=id=>document.getElementById(id);
+const img=n=>`<img alt="${n}쪽" src="pages/p-${String(n).padStart(2,'0')}.jpg" draggable="false">`;
+// page list: index 0 = cover (pdf1) ... 17 = pdf18, then end page, back cover
+const faces=[];
+for(let i=1;i<=PAGES;i++)faces.push(img(i));
+faces.push(`<div class="card light"><div class="bar"></div><h2>끝</h2><p>쿠팡 PBL P2 라스트마일 배송 지연 분석<br>데이터: 2026-04-01 ~ 2026-06-30 주문 20,000건</p></div>`);
+faces.push(`<div class="card dark"><div class="bar"></div><h2>쿠팡 라스트마일<br>배송 지연 분석</h2><p>Generative AI(Claude)와 협업해 제작<br>AI스마트워크 기말과제</p></div>`);
+let single=false,f=0,L,book=$('book'),leaves=[];
+const mq=()=>innerWidth<760;
+function build(){
+  single=mq();book.innerHTML='';leaves=[];book.classList.toggle('single',single);
+  const list=single?faces.slice(0,PAGES):faces; // single: 18 pages only, no end cards
+  L=single?list.length:list.length/2;
+  for(let i=0;i<L;i++){
+    const lf=document.createElement('div');lf.className='leaf';
+    lf.innerHTML=single?`<div class="face front">${list[i]}</div>`:`<div class="face front">${list[2*i]}</div><div class="face back">${list[2*i+1]}</div>`;
+    book.appendChild(lf);leaves.push(lf);
+  }
+  const sp=document.createElement('div');sp.className='shadow-spine';sp.id='spine';book.appendChild(sp);
+  $('slider').max=L;f=Math.min(f,L);size();apply(true);
+}
+function size(){
+  const st=$('stage'),aw=st.clientWidth-(mq()?16:112),ah=st.clientHeight-24;
+  let ph=ah,pw=ph/RATIO;const need=single?pw:pw*2;
+  if(need>aw){pw=single?aw:aw/2;ph=pw*RATIO}
+  book.style.width=(single?pw:pw*2)+'px';book.style.height=ph+'px';book.dataset.pw=pw;
+}
+function apply(instant){
+  leaves.forEach((lf,i)=>{
+    const fl=i<f;lf.classList.toggle('flipped',fl);
+    if(instant){lf.style.transition='none';lf.style.zIndex=fl?i:L-i;}
+  });
+  if(instant)requestAnimationFrame(()=>leaves.forEach(l=>l.style.transition=''));
+  const pw=+book.dataset.pw;let sx=0;
+  if(!single){if(f===0)sx=-pw/2;else if(f===L)sx=pw/2}
+  book.style.transform=`translateX(${sx}px)`;
+  const sp=$('spine');if(sp)sp.style.opacity=(!single&&f>0&&f<L)?1:0;
+  info();$('slider').value=f;$('prev').disabled=f===0;$('next').disabled=f===L;
+}
+function vis(){if(single)return [Math.min(f+1,PAGES)];if(f===0)return [1];if(f>=L)return [];return [2*f,2*f+1].filter(p=>p<=PAGES)}
+function chapOf(p){let c=0;CHAPTERS.forEach((x,i)=>{if(p>=x[1])c=i});return c}
+function paintChap(){const v=vis(),on=new Set(v.map(chapOf));if(f>=L)on.add(CHAPTERS.length-1);[...$('chap').children].forEach((b,i)=>{b.classList.toggle('on',on.has(i));b.setAttribute('aria-current',on.has(i)?'true':'false')});
+ const a=$('chap').querySelector('.on');if(a)a.scrollIntoView({inline:'center',block:'nearest',behavior:'smooth'})}
+function info(){
+  let t;
+  if(single){t=f===0?'표지':`${f+1} / ${PAGES}쪽`;if(f>=L)t=`${PAGES} / ${PAGES}쪽`}
+  else if(f===0)t='표지';else if(f===L)t='뒤표지';
+  else{const l=2*f,r=2*f+1;t=`${l}–${Math.min(r,PAGES)} / ${PAGES}쪽`;if(l>PAGES)t='끝';else if(r>PAGES)t=`${l} / ${PAGES}쪽`}
+  const v=vis();const pg=v.length?v[v.length-1]:PAGES;t+=` · ${Math.round(pg/PAGES*100)}%`;
+  $('info').textContent=t;paintChap();paintBm();try{localStorage.setItem('eb_last',String(f))}catch(e){}
+}
+let busy=false;
+function go(n){
+  n=Math.max(0,Math.min(L,n));if(n===f)return;
+  const dir=n>f?1:-1;const mv=[];
+  for(let i=Math.min(f,n);i<Math.max(f,n);i++)mv.push(i);
+  mv.forEach(i=>leaves[i].style.zIndex=L+5+(dir>0?i:L-i));
+  f=n;apply(false);
+  const delay=900+Math.min(mv.length,6)*40;
+  setTimeout(()=>{leaves.forEach((lf,i)=>lf.style.zIndex=lf.classList.contains('flipped')?i:L-i)},delay);
+}
+const next=()=>go(f+1),prev=()=>go(f-1);
+$('next').onclick=next;$('prev').onclick=prev;
+$('slider').oninput=e=>go(+e.target.value);
+addEventListener('keydown',e=>{
+  if(['tocOv','vidOv','searchOv','bmOv','zoomOv','helpOv'].some(i=>$(i)&&!$(i).hidden)){if(e.key==='Escape')closeAll();return}
+  if(e.key==='ArrowRight')next();else if(e.key==='ArrowLeft')prev();else if(e.key==='Home')go(0);else if(e.key==='End')go(L);
+});
+// drag / click to flip
+let sx0=null,t0=0;
+book.addEventListener('pointerdown',e=>{sx0=e.clientX;t0=Date.now()});
+addEventListener('pointerup',e=>{
+  if(sx0===null)return;const dx=e.clientX-sx0;sx0=null;
+  const r=book.getBoundingClientRect();
+  if(Math.abs(dx)>50){dx<0?next():prev();return}
+  if(Date.now()-t0<400&&e.target.closest('#book')){
+    const x=(e.clientX-r.left)/r.width;
+    if(single){x>.5?next():prev()}else{if(x>.66)next();else if(x<.34)prev()}
+  }
+});
+// TOC: pdf page -> flip state
+function pageToF(p){const i=p-1;return single?i:Math.ceil(i/2)} // i even->right side of f=i/2 ; odd->left of (i+1)/2
+(()=>{const t=$('toc');CHAPTERS.forEach(([n,p])=>{const a=document.createElement('a');a.tabIndex=0;a.innerHTML=`${n}<span>${p}쪽</span>`;
+  const act=()=>{closeAll();go(pageToF(p))};a.onclick=act;a.onkeydown=e=>{if(e.key==='Enter')act()};t.appendChild(a)})})();
+function closeAll(){if(typeof bgm==='function'&&!$('vidOv').hidden)bgm('resume');['tocOv','vidOv','searchOv','bmOv','zoomOv','helpOv'].forEach(i=>{const e=$(i);if(e)e.hidden=true});const v=$('vid');if(!v.paused){v.pause()}if(musicOn&&started&&!$('start').offsetParent)aud.play().catch(()=>{})}
+document.querySelectorAll('[data-close]').forEach(b=>b.onclick=closeAll);
+['tocOv','vidOv'].forEach(id=>$(id).addEventListener('click',e=>{if(e.target.id===id)closeAll()}));
+$('tocBtn').onclick=()=>$('tocOv').hidden=false;
+$('vidBtn').onclick=()=>{bgm('pause');aud.pause();$('vidOv').hidden=false;$('vid').play().catch(()=>{})};
+// music
+const EMBED=new URLSearchParams(location.search).has('embed');
+const aud=$('aud');let musicOn=true,started=false;
+if(EMBED){aud.play=()=>Promise.resolve();$('musicBtn').style.display='none';const hb=document.querySelector('header a[href="../index.html"]');if(hb)hb.style.display='none';$('startBtn').textContent='📖 책 펼치기';const ps=document.querySelectorAll('#start p');if(ps[1])ps[1].style.display='none'}
+const bgm=m=>{if(EMBED)try{parent.postMessage({bgm:m},'*')}catch(e){}};
+try{if(localStorage.getItem('eb_music')==='off')musicOn=false}catch(e){}
+function paintMusic(){const b=$('musicBtn');b.classList.toggle('on',musicOn);b.setAttribute('aria-pressed',musicOn);b.textContent=musicOn?'♪ 배경음악 켜짐':'♪ 배경음악 꺼짐'}
+$('musicBtn').onclick=()=>{musicOn=!musicOn;try{localStorage.setItem('eb_music',musicOn?'on':'off')}catch(e){};paintMusic();if(musicOn)aud.play().catch(()=>{});else aud.pause()};
+aud.volume=.55;paintMusic();
+$('startBtn').onclick=()=>{started=true;$('start').hidden=true;if(musicOn)aud.play().catch(()=>{});let sv=0;try{sv=+localStorage.getItem('eb_last')||0}catch(e){}setTimeout(()=>{if(sv>0&&sv<=L){go(sv);toast('이어 읽기: '+label(sv)+'에서 시작해요')}else if(f===0)go(1)},350)};
+$('fsBtn').onclick=()=>{const d=document;if(!d.fullscreenElement)d.documentElement.requestFullscreen&&d.documentElement.requestFullscreen();else d.exitFullscreen()};
+let rz;addEventListener('resize',()=>{clearTimeout(rz);rz=setTimeout(()=>{if(mq()!==single){const cur=single?f:Math.ceil(f);build()}else{size();apply(true)}},120)});
+(()=>{const c=$('chap');CHAPTERS.forEach(([n,p,sh])=>{const b=document.createElement('button');b.textContent=sh;b.title=n+' · '+p+'쪽';b.onclick=()=>go(pageToF(p));c.appendChild(b)})})();
+function toast(m){const t=$('toast');t.textContent=m;t.classList.add('show');clearTimeout(toast.h);toast.h=setTimeout(()=>t.classList.remove('show'),2200)}
+function openOv(id){closeAll();$(id).hidden=false}
+// 검색
+function esc(x){return x.replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]))}
+function doSearch(){const q=$('q').value.trim().toLowerCase(),r=$('sres');
+  if(q.length<2){r.innerHTML='<small>두 글자 이상 입력하세요.</small>';return}
+  const hits=[];for(let p=1;p<=PAGES;p++){const t=TXT[p],i=t.toLowerCase().indexOf(q);if(i>=0){let n=0,j=-1;while((j=t.toLowerCase().indexOf(q,j+1))>=0)n++;
+    const a=Math.max(0,i-26),b=Math.min(t.length,i+q.length+60);hits.push({p,n,sn:(a>0?'…':'')+esc(t.slice(a,i))+'<em>'+esc(t.slice(i,i+q.length))+'</em>'+esc(t.slice(i+q.length,b))+(b<t.length?'…':'')})}}
+  r.innerHTML=hits.length?hits.map(h=>`<a tabindex="0" data-p="${h.p}"><b>${h.p}쪽</b> <small>· ${CHAPTERS[chapOf(h.p)][0]} · ${h.n}건</small><br>${h.sn}</a>`).join(''):'<small>검색 결과가 없습니다.</small>';
+  r.querySelectorAll('a').forEach(a=>{const f2=()=>{closeAll();go(pageToF(+a.dataset.p));toast(a.dataset.p+'쪽으로 이동')};a.onclick=f2;a.onkeydown=e=>{if(e.key==='Enter')f2()}})}
+$('q').addEventListener('input',doSearch);
+$('searchBtn').onclick=()=>{openOv('searchOv');$('q').focus()};
+// 책갈피
+let BM=[];try{BM=JSON.parse(localStorage.getItem('eb_bm')||'[]')}catch(e){}
+const bmKey=()=>f;
+function label(k){if(single)return (k+1)+'쪽';if(k===0)return '표지';const l=2*k,r=2*k+1;return r>PAGES?l+'쪽':l+'–'+r+'쪽'}
+function paintBm(){const on=BM.includes(bmKey());const b=$('bmBtn');b.classList.toggle('on',on);b.setAttribute('aria-pressed',on);b.textContent=on?'★ 책갈피 해제':'☆ 책갈피'}
+function saveBm(){try{localStorage.setItem('eb_bm',JSON.stringify(BM))}catch(e){}}
+function toggleBm(){const k=bmKey();if(BM.includes(k)){BM=BM.filter(x=>x!==k);toast('책갈피를 해제했어요')}else{BM.push(k);BM.sort((a,b)=>a-b);toast('책갈피 저장: '+label(k))}saveBm();paintBm()}
+$('bmBtn').onclick=toggleBm;
+$('bmList').onclick=()=>{openOv('bmOv');const r=$('bmres');
+  r.innerHTML=BM.length?BM.map(k=>`<a tabindex="0" data-k="${k}"><b>${label(k)}</b> <small>· ${CHAPTERS[chapOf(single?k+1:Math.max(1,2*k))][0]}</small></a>`).join(''):'<small>저장된 책갈피가 없습니다. 책을 읽다가 ☆ 책갈피를 눌러 보세요.</small>';
+  r.querySelectorAll('a').forEach(a=>{const f2=()=>{closeAll();go(+a.dataset.k)};a.onclick=f2;a.onkeydown=e=>{if(e.key==='Enter')f2()}})};
+// 확대
+let zl=1;
+function paintZoom(){const v=vis();const base=Math.min(innerWidth*(single?.88:.42),720);
+  $('zbody').innerHTML=(v.length?v:[PAGES]).map(p=>img(p).replace('<img','<img style="width:'+Math.round(base*zl)+'px"')).join('');$('zlev').textContent=Math.round(zl*100)+'%'}
+$('zoomBtn').onclick=()=>{zl=1;openOv('zoomOv');paintZoom()};
+$('zin').onclick=()=>{zl=Math.min(2.2,zl+.2);paintZoom()};$('zout').onclick=()=>{zl=Math.max(.6,zl-.2);paintZoom()};
+$('helpBtn').onclick=()=>openOv('helpOv');
+['searchOv','bmOv','zoomOv','helpOv'].forEach(id=>$(id).addEventListener('click',e=>{if(e.target.id===id)closeAll()}));
+addEventListener('keydown',e=>{
+  if(e.target.id==='q'){if(e.key==='Escape')closeAll();return}
+  if(!$('start').hidden)return;
+  if(e.key==='/'){e.preventDefault();$('searchBtn').click()}
+  else if((e.key==='b'||e.key==='B')&&$('tocOv').hidden){toggleBm()}
+  else if(e.key==='m'||e.key==='M'){$('musicBtn').click()}
+});
+build();
+</script>
+</body>
+</html>

@@ -1,0 +1,290 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>쿠팡 라스트마일 배송 지연 · Motion Effect</title>
+<style>
+:root{--bg:#060a1a;--panel:#111733;--ink:#e8eefc;--muted:#94a3b8;--line:#27305a;--cy:#22d3ee;--vi:#a78bfa;--or:#ff7a3d}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:"Noto Sans KR","Malgun Gothic","Apple SD Gothic Neo","Noto Sans CJK KR",sans-serif}
+.wrap{max-width:1180px;margin:0 auto;padding:20px 16px 40px;display:flex;flex-direction:column;gap:12px}
+h1{font-size:18px;margin:0;font-weight:700}
+h1 small{color:var(--muted);font-weight:400;margin-left:8px;font-size:13px}
+.stage{width:100%;aspect-ratio:16/9;background:#000;border:1px solid var(--line);border-radius:12px;overflow:hidden;position:relative}
+canvas{width:100%;height:100%;display:block}
+.bar{height:6px;background:var(--line);border-radius:3px;cursor:pointer;overflow:hidden}
+.bar i{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--cy),var(--vi))}
+.ctrl,.chips{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+button,select{font:500 14px inherit;font-family:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:8px 13px;cursor:pointer}
+button:hover{border-color:var(--cy)}button:focus-visible,select:focus-visible{outline:2px solid var(--cy);outline-offset:2px}
+button.on{background:var(--cy);color:#04121a;border-color:var(--cy)}
+.chips button{font-size:13px;padding:6px 11px}
+.time{margin-left:auto;color:var(--muted);font-variant-numeric:tabular-nums;font-size:13px}
+.note{color:var(--muted);font-size:12.5px;line-height:1.6}
+body.render .wrap>*:not(.stage){display:none}body.render .wrap{padding:0;max-width:none}body.render .stage{border:0;border-radius:0}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>쿠팡 라스트마일 배송 지연, 데이터가 알려준 해결안 <small>Motion Effect · 약 62초</small></h1>
+  <div class="stage"><canvas id="c" width="1920" height="1080"></canvas></div>
+  <div class="bar" id="bar"><i id="bari"></i></div>
+  <div class="ctrl">
+    <button id="play">▶ 재생</button>
+    <button id="restart">⟲ 처음부터</button>
+    <label class="note">속도 <select id="rate"><option>0.8</option><option selected>1</option><option>1.25</option></select>×</label>
+    <button id="music" class="on">♪ 배경음악 켜짐</button>
+    <span class="time" id="time">0:00 / 1:02</span>
+  </div>
+  <div class="chips" id="chips"></div>
+  <div class="note">데이터: 쿠팡 PBL P2 라스트마일 배송 20,000건(2026-04-01~06-30). 해결안 효과는 가정값을 둔 모델 기반 시뮬레이션이며 현장 A/B 테스트로 검증이 필요합니다. 배경음악은 직접 합성한 자체 제작 음원입니다.</div>
+  <audio id="aud" src="../assets/music.mp3" loop preload="auto"></audio>
+</div>
+<script>
+const W=1920,H=1080,DUR=62;
+const cv=document.getElementById('c'),ctx=cv.getContext('2d');
+const FONT='"Noto Sans KR","Malgun Gothic","Apple SD Gothic Neo","Noto Sans CJK KR",sans-serif';
+const C={ink:'#e8eefc',mut:'#94a3b8',cy:'#22d3ee',vi:'#a78bfa',or:'#ff7a3d',gr:'#34d399'};
+const clamp=(x,a=0,b=1)=>Math.min(b,Math.max(a,x));
+const seg=(t,a,b)=>clamp((t-a)/(b-a));
+const out=x=>1-Math.pow(1-x,3), io=x=>x<.5?4*x*x*x:1-Math.pow(-2*x+2,3)/2;
+const back=x=>{const c=1.7;return 1+(c+1)*Math.pow(x-1,3)+c*Math.pow(x-1,2)};
+const lerp=(a,b,x)=>a+(b-a)*x;
+const fmt=n=>Math.round(n).toLocaleString('en-US');
+function T(s,x,y,size,col=C.ink,w=700,al='left'){ctx.font=`${w} ${size}px ${FONT}`;ctx.fillStyle=col;ctx.textAlign=al;ctx.textBaseline='alphabetic';ctx.fillText(s,x,y)}
+function RR(x,y,w,h,r,fill,stroke,lw=2){ctx.beginPath();ctx.roundRect(x,y,Math.max(w,0),h,r);if(fill){ctx.fillStyle=fill;ctx.fill()}if(stroke){ctx.strokeStyle=stroke;ctx.lineWidth=lw;ctx.stroke()}}
+function card(x,y,w,h,a=1){ctx.save();ctx.globalAlpha*=a;RR(x,y,w,h,28,'rgba(255,255,255,0.07)','rgba(255,255,255,0.22)');ctx.restore()}
+// seeded
+let seed=7;const rnd=()=>{seed=(seed*16807)%2147483647;return seed/2147483647};
+const stars=Array.from({length:90},()=>({x:rnd()*W,y:rnd()*H,r:.6+rnd()*1.8,v:4+rnd()*14,a:.15+rnd()*.5}));
+const dotsHot=(()=>{const s=new Set();let q=11;while(s.size<21){q=(q*48271)%2147483647;s.add(q%200)}return [...s]})();
+const SC=[0,9,18,30,40,51,62], NAMES=['문제 제기','지연의 대가','원인','통념 검증','해결안','기대효과'];
+const CAPS=[
+ [0.4,3.1,'배송은 왜 늦어질까? 쿠팡 라스트마일 주문 2만 건을 분석했습니다.'],
+ [3.5,8.8,'주문 20,000건 중 2,115건, 열 건 중 한 건이 약속 시간을 넘겼습니다.'],
+ [9.4,13.5,'지연되면 평균 평점은 4.71점에서 3.01점으로 떨어지고,'],
+ [13.5,17.8,'CS 불만 접수율은 2.8%에서 41.7%로, 약 15배 치솟습니다.'],
+ [18.4,24,'배송지가 많을수록, 거리가 멀수록, 폭우와 눈이 올수록, 외곽 지역일수록 지연이 몰립니다.'],
+ [24,29.5,'하루 배송지 263곳 이상은 3배, 5km 넘는 이동은 29.3%, 도서산간은 35.5%입니다.'],
+ [30.4,34.5,'현장 통념은 데이터로 확인했습니다. 상자 무게는 지연과 무관했습니다.'],
+ [34.5,39.5,'엘리베이터는 단순 비교로는 차이가 없었지만, 주거 유형을 통제하면 위험이 32% 낮았습니다.'],
+ [40.4,44,'원인에서 나온 해결안은 세 가지입니다. 배송지 수 상한제, 공동현관 사전등록,'],
+ [44,50.5,'그리고 AI가 위험 상위 20% 주문을 미리 알려 주는 사전 알림입니다.'],
+ [51.4,56.5,'세 가지를 함께 적용하면 지연율은 10.6%에서 8.46%로, 2만 건당 429건 줄어듭니다.'],
+ [57.5,61.6,'데이터가 알려준 곳부터 줄입니다.']
+];
+function bg(t){
+  const g=ctx.createLinearGradient(0,0,W,H);g.addColorStop(0,'#060b1c');g.addColorStop(1,'#14123a');ctx.fillStyle=g;ctx.fillRect(0,0,W,H);
+  let r=ctx.createRadialGradient(1500,200,0,1500,200,700);r.addColorStop(0,'rgba(6,182,212,.22)');r.addColorStop(1,'rgba(6,182,212,0)');ctx.fillStyle=r;ctx.fillRect(0,0,W,H);
+  r=ctx.createRadialGradient(400,950,0,400,950,800);r.addColorStop(0,'rgba(124,58,237,.28)');r.addColorStop(1,'rgba(124,58,237,0)');ctx.fillStyle=r;ctx.fillRect(0,0,W,H);
+  ctx.strokeStyle='rgba(56,189,248,.06)';ctx.lineWidth=1;
+  for(let x=0;x<=W;x+=96){ctx.beginPath();ctx.moveTo(x,0);ctx.lineTo(x,H);ctx.stroke()}
+  for(let y=0;y<=H;y+=96){ctx.beginPath();ctx.moveTo(0,y);ctx.lineTo(W,y);ctx.stroke()}
+  for(const s of stars){ctx.globalAlpha=s.a*(.6+.4*Math.sin(t*1.2+s.x));ctx.fillStyle='#fff';ctx.beginPath();ctx.arc((s.x+t*s.v)%W,s.y,s.r,0,7);ctx.fill()}
+  ctx.globalAlpha=1;
+}
+function hdr(t,sc){
+  T('쿠팡 라스트마일 · 배송 지연 분석',70,78,26,'rgba(232,238,252,.6)',500);
+  T(`${sc+1} / 6  ${NAMES[sc]}`,W-70,78,26,'rgba(232,238,252,.6)',500,'right');
+}
+function bar(x,y,w,h,col,glow){
+  if(w<=0)return;ctx.save();if(glow){ctx.shadowColor=col;ctx.shadowBlur=22}
+  RR(x,y,w,h,h/2.4,col);ctx.restore();
+}
+/* ---------- scenes (u = local seconds) ---------- */
+function s1(u){
+  const a1=seg(u,.2,1)*(1-seg(u,2.9,3.5));
+  if(a1>0){ctx.save();ctx.globalAlpha=a1;
+    RR(W/2-150,330,300,50,25,'rgba(34,211,238,.14)','rgba(34,211,238,.6)');
+    ctx.fillStyle=C.cy;ctx.beginPath();ctx.arc(W/2-110,355,7,0,7);ctx.fill();T('AI DATA ANALYSIS',W/2-90,364,22,C.cy,700);
+    T('배송은 왜 늦어질까?',W/2,500+(1-out(seg(u,.2,1.2)))*30,118,'#fff',900,'center');
+    T('쿠팡 라스트마일 · 주문 20,000건 분석',W/2,590,44,C.cy,500,'center');ctx.restore()}
+  const b=seg(u,3.3,3.9);if(b>0){
+    ctx.save();ctx.globalAlpha=b;T('주문 20,000건 중',W/2,176,46,C.ink,500,'center');ctx.restore();
+    const cols=20,sp=58,x0=W/2-(cols-1)*sp/2,y0=240;
+    for(let i=0;i<200;i++){
+      const cx=x0+(i%cols)*sp,cy=y0+Math.floor(i/cols)*sp;
+      const ap=seg(u,3.4+i*.008,3.4+i*.008+.35);if(ap<=0)continue;
+      const k=dotsHot.indexOf(i);let hot=0;
+      if(k>=0)hot=seg(u,5.6+k*.07,5.6+k*.07+.3);
+      const r=17*back(ap);
+      ctx.save();
+      if(hot>0){ctx.shadowColor=C.or;ctx.shadowBlur=26*hot}
+      ctx.fillStyle=hot>0?`rgb(${Math.round(lerp(60,255,hot))},${Math.round(lerp(150,110,hot))},${Math.round(lerp(220,50,hot))})`:'rgba(120,190,255,.75)';
+      ctx.beginPath();ctx.arc(cx,cy,r*(1+.25*Math.sin(hot*3.14)),0,7);ctx.fill();ctx.restore();
+    }
+    const cn=out(seg(u,5.6,7.8));
+    if(cn>0){T(fmt(2115*cn)+'건',W/2-120,890,84,C.or,900,'right');T('지연',W/2-100,890,44,C.ink,500,'left');
+      T((10.6*cn).toFixed(1)+'%',W/2+250,890,84,'#fff',900,'left');}
+    ctx.save();ctx.globalAlpha=b;ctx.fillStyle='rgba(120,190,255,.75)';ctx.beginPath();ctx.arc(1380,166,10,0,7);ctx.fill();T('정시',1400,175,26,C.mut,500);
+    ctx.fillStyle=C.or;ctx.beginPath();ctx.arc(1480,166,10,0,7);ctx.fill();T('지연  (점 1개 = 100건)',1500,175,26,C.mut,500);ctx.restore();
+  }
+}
+function s2(u){
+  const pan=(x,title,sub,vals,max,unit,dec,t0)=>{
+    card(x,190,820,560,seg(u,t0,t0+.6));
+    const a=seg(u,t0,t0+.6);if(a<=0)return;
+    ctx.save();ctx.globalAlpha=a;
+    T(title,x+50,270,44,'#fff',800);T(sub,x+50,314,26,C.mut,400);
+    vals.forEach((v,i)=>{
+      const y=372+i*170;T(v[0],x+50,y,32,C.ink,600);
+      const p=out(seg(u,t0+.6+i*.6,t0+2.4+i*.6));
+      RR(x+50,y+18,720,66,14,'rgba(255,255,255,.07)');
+      bar(x+50,y+18,720*(v[1]/max)*p,66,v[2],true);
+      T(v[1]*p>0?(v[1]*p).toFixed(dec)+unit:'0'+unit,x+50+Math.max(720*(v[1]/max)*p,0)+(v[1]/max>.7?-18:18),y+66,40,v[1]/max>.7?'#04121a':C.ink,800,v[1]/max>.7?'right':'left');
+    });ctx.restore();
+  };
+  pan(90,'평균 평점','지연 여부에 따른 고객 평점',[['정시 배송',4.71,C.cy],['지연 배송',3.01,C.or]],5,'점',2,.3);
+  pan(1010,'CS 불만 접수율','지연 여부에 따른 불만 접수',[['정시 배송',2.8,C.cy],['지연 배송',41.7,C.or]],50,'%',1,1.1);
+  const b=seg(u,5.8,6.6);if(b>0){const s=back(b);ctx.save();ctx.translate(W/2,880);ctx.scale(s,s);
+    RR(-330,-70,660,130,65,'rgba(255,122,61,.16)',C.or,3);T('불만 접수율 약 15배',0,22,64,C.or,900,'center');ctx.restore()}
+}
+function s3(u){
+  const rows=[['하루 배송지 수','200곳 이하 → 263곳 이상',[['200곳 이하',5.7],['263곳 이상',16.7]]],
+   ['직전 배송지와의 거리','1km 이하 → 5km 초과',[['1km 이하',8.1],['5km 초과',29.3]]],
+   ['날씨','맑음 → 폭우',[['맑음',9.7],['폭우',20.9]]],
+   ['지역','서울도심 → 도서산간',[['서울도심',8.3],['도서산간',35.5]]]];
+  const px=22;
+  rows.forEach((r,i)=>{
+    const t0=.4+i*2.4,a=seg(u,t0,t0+.5);if(a<=0)return;const y=170+i*210;
+    ctx.save();ctx.globalAlpha=a;ctx.translate(0,(1-out(a))*24);
+    T(r[0],90,y+60,42,'#fff',800);T(r[1],90,y+108,27,C.mut,400);
+    r[2].forEach((v,j)=>{
+      const p=out(seg(u,t0+.3+j*.35,t0+1.5+j*.35)),w=v[1]*px*p,by=y+j*74;
+      RR(560,by,880,60,14,'rgba(255,255,255,.05)');
+      bar(560,by,w,60,j?C.or:C.cy,true);
+      const vt=(v[1]*p).toFixed(1)+'%';T(vt,560+w+16,by+43,36,j?C.or:C.cy,800);
+      ctx.font=`800 36px ${FONT}`;T(v[0],560+w+16+ctx.measureText(vt).width+16,by+42,26,C.mut,500);
+    });
+    const m=back(seg(u,t0+1.3,t0+1.9));
+    if(m>0){ctx.save();ctx.translate(1760,y+72);ctx.scale(m,m);RR(-100,-52,200,104,52,'rgba(255,122,61,.15)',C.or,3);
+      T('×'+(r[2][1][1]/r[2][0][1]).toFixed(1),0,22,58,C.or,900,'center');ctx.restore()}
+    ctx.restore();
+  });
+}
+function mini(x,y,w,h,title,fn){card(x,y,w,h)}
+function s4(u){
+  const X=[110,690,1270],Wd=540,Y=190,Hh=700;
+  const app=i=>seg(u,.3+i*.9,.9+i*.9);
+  // card 1: weight
+  let a=app(0);if(a>0){ctx.save();ctx.globalAlpha=a;card(X[0],Y,Wd,Hh);
+    T('상자 무게',X[0]+40,Y+80,44,'#fff',800);T('5kg 기준 비교',X[0]+40,Y+124,26,C.mut,400);
+    T('10.6%',X[0]+125,Y+310,58,C.cy,900,'center');T('vs',X[0]+270,Y+300,28,C.mut,500,'center');T('10.6%',X[0]+415,Y+310,58,C.cy,900,'center');
+    T('가벼움',X[0]+130,Y+360,26,C.mut,400,'center');T('무거움',X[0]+410,Y+360,26,C.mut,400,'center');
+    const v=seg(u,3.2,3.9);ctx.globalAlpha=a*v;RR(X[0]+40,Y+500,Wd-80,110,55,'rgba(148,163,184,.15)','rgba(148,163,184,.6)');
+    T('차이 없음 · 통념 ✕',X[0]+Wd/2,Y+570,38,'#cbd5e1',800,'center');ctx.restore()}
+  // card 3: entrance
+  a=app(2);if(a>0){ctx.save();ctx.globalAlpha=a;card(X[2],Y,Wd,Hh);
+    T('공동현관 출입 제한',X[2]+40,Y+80,44,'#fff',800);T('출입이 막힌 배송지',X[2]+40,Y+124,26,C.mut,400);
+    const p=out(seg(u,4.4,6));T((lerp(9.4,16.1,p)).toFixed(1)+'%',X[2]+Wd/2+60,Y+330,110,C.or,900,'center');
+    T('9.4%에서',X[2]+Wd/2,Y+230,34,C.mut,500,'center');
+    const v=seg(u,6.2,6.9);ctx.globalAlpha=a*v;RR(X[2]+40,Y+500,Wd-80,110,55,'rgba(255,122,61,.15)',C.or,3);
+    T('OR 1.82 · 확실한 요인',X[2]+Wd/2,Y+570,38,C.or,800,'center');ctx.restore()}
+  // card 2: elevator with flip
+  a=app(1);if(a>0){ctx.save();ctx.globalAlpha=a;card(X[1],Y,Wd,Hh);
+    T('엘리베이터',X[1]+40,Y+80,44,'#fff',800);
+    const f=seg(u,5.4,6.2),phaseB=f>.5;const sx=Math.max(Math.abs(1-2*f),.02);
+    ctx.save();ctx.translate(X[1]+Wd/2,Y+400);ctx.scale(sx,1);ctx.translate(-(X[1]+Wd/2),-(Y+400));
+    if(!phaseB){
+      T('단순 비교',X[1]+40,Y+124,26,C.mut,400);
+      T('10.3%',X[1]+125,Y+310,58,C.cy,900,'center');T('vs',X[1]+270,Y+300,28,C.mut,500,'center');T('10.7%',X[1]+415,Y+310,58,C.cy,900,'center');
+      T('없음',X[1]+130,Y+360,26,C.mut,400,'center');T('있음',X[1]+410,Y+360,26,C.mut,400,'center');
+      const v=seg(u,3.4,4);ctx.globalAlpha=a*v;RR(X[1]+40,Y+500,Wd-80,110,55,'rgba(148,163,184,.15)','rgba(148,163,184,.6)');
+      T('차이 없어 보인다',X[1]+Wd/2,Y+570,38,'#cbd5e1',800,'center');
+    }else{
+      ctx.save();ctx.shadowColor=C.cy;ctx.shadowBlur=0;
+      T('주거 유형 통제 후',X[1]+40,Y+124,26,C.cy,600);
+      T('OR 0.68',X[1]+Wd/2,Y+310,110,C.cy,900,'center');
+      T('같은 조건이면 지연 위험 32% ↓',X[1]+Wd/2,Y+390,32,'#fff',700,'center');
+      T('아파트·오피스텔은 모두 엘리베이터가 있고',X[1]+Wd/2,Y+440,24,C.mut,400,'center');T('아파트 지연율이 가장 높아 효과가 가려졌다',X[1]+Wd/2,Y+474,24,C.mut,400,'center');
+      const v=seg(u,6.4,7);ctx.globalAlpha=a*v;RR(X[1]+40,Y+520,Wd-80,100,50,'rgba(34,211,238,.15)',C.cy,3);
+      T('반전 발견!',X[1]+Wd/2,Y+586,40,C.cy,900,'center');ctx.restore();
+    }
+    ctx.restore();ctx.restore()}
+}
+function s5(u){
+  T('데이터가 가리킨 세 가지 해결안',W/2,190,50,'#fff',900,'center');
+  const X=[110,690,1270],Wd=540,Y=240,Hh=660;
+  const D=[['①','배송지 수 상한제','신입 232곳 · 전체 280곳으로\n초과분은 인근 기사에게 재배분',115,45,'10.6% → 10.03%',C.cy],
+           ['②','공동현관 사전등록','주문 시 출입 방법을 필수 입력\n제한 건의 50% 사전 해소',81,32,'10.6% → 10.2%',C.vi],
+           ['③','고위험 사전 알림','AI 위험 점수 상위 20% 주문을\n출발 전에 표시하고 사전 대응',267,104,'10.6% → 9.27%',C.or]];
+  D.forEach((d,i)=>{
+    const a=out(seg(u,.5+i*1.5,1.2+i*1.5));if(a<=0)return;
+    ctx.save();ctx.globalAlpha=a;ctx.translate(0,(1-a)*40);card(X[i],Y,Wd,Hh);
+    ctx.fillStyle=d[6];ctx.beginPath();ctx.arc(X[i]+80,Y+85,40,0,7);ctx.fill();T(d[0],X[i]+80,Y+100,42,'#04121a',900,'center');
+    T(d[1],X[i]+140,Y+100,40,'#fff',800);
+    d[2].split('\n').forEach((l,k)=>T(l,X[i]+40,Y+190+k*40,27,C.mut,400));
+    const p=out(seg(u,1.2+i*1.5,3.2+i*1.5));
+    T('지연',X[i]+40,Y+380,28,C.mut,500);T('−'+fmt(d[3]*p)+'건',X[i]+Wd-40,Y+390,76,d[6],900,'right');
+    T('CS 불만',X[i]+40,Y+470,28,C.mut,500);T('−'+fmt(d[4]*p)+'건',X[i]+Wd-40,Y+480,56,'#fff',800,'right');
+    RR(X[i]+40,Y+535,Wd-80,76,38,'rgba(255,255,255,.07)');T(d[5],X[i]+Wd/2,Y+586,34,'#fff',700,'center');
+    ctx.restore();
+  });
+  T('※ 2만 건당 모델 기반 추정',W/2,942,22,C.mut,400,'center');
+}
+function s6(u){
+  const k=out(seg(u,.8,4)),val=lerp(10.6,8.46,k);
+  const cx=560,cy=520,R=250;
+  ctx.lineWidth=46;ctx.lineCap='round';ctx.strokeStyle='rgba(255,255,255,.08)';ctx.beginPath();ctx.arc(cx,cy,R,Math.PI*.75,Math.PI*2.25);ctx.stroke();
+  const gg=ctx.createLinearGradient(cx-R,cy,cx+R,cy);gg.addColorStop(0,C.or);gg.addColorStop(1,C.gr);
+  ctx.save();ctx.shadowColor=k>.5?C.gr:C.or;ctx.shadowBlur=30;ctx.strokeStyle=gg;ctx.beginPath();ctx.arc(cx,cy,R,Math.PI*.75,Math.PI*(.75+1.5*clamp(val/16)));ctx.stroke();ctx.restore();
+  T(val.toFixed(2)+'%',cx,cy+30,120,k>.6?C.gr:'#fff',900,'center');
+  T('지연율',cx,cy-90,34,C.mut,500,'center');
+  T('10.6% → 8.46%',cx,cy+110,38,C.ink,600,'center');
+  const b=back(seg(u,3.6,4.3));if(b>0){ctx.save();ctx.translate(cx,cy+260);ctx.scale(b,b);RR(-190,-48,380,96,48,'rgba(52,211,153,.16)',C.gr,3);T('상대 20.2% 감소',0,16,44,C.gr,900,'center');ctx.restore()}
+  const st=[['지연',429,C.gr,2.2],['CS 불만',167,C.cy,2.9]];
+  st.forEach((s,i)=>{const a=out(seg(u,s[3],s[3]+.7));if(a<=0)return;
+    ctx.save();ctx.globalAlpha=a;ctx.translate((1-a)*60,0);card(1010,250+i*250,800,210);
+    T('2만 건당 '+s[0],1060,320+i*250,32,C.mut,500);T('−'+fmt(s[1]*out(seg(u,s[3]+.2,s[3]+2.2)))+'건',1060,420+i*250,100,s[2],900);ctx.restore()});
+  const c=seg(u,6.5,7.5);if(c>0){
+    ctx.save();ctx.globalAlpha=c*.86;ctx.fillStyle='#050816';ctx.fillRect(0,0,W,H);ctx.globalAlpha=c;
+    T('데이터가 알려준 곳부터 줄인다',W/2,500,92,'#fff',900,'center');
+    const g=ctx.createLinearGradient(W/2-200,0,W/2+200,0);g.addColorStop(0,C.cy);g.addColorStop(1,C.vi);ctx.fillStyle=g;ctx.fillRect(W/2-200,540,400,6);
+    T('쿠팡 라스트마일 배송 지연 분석  ·  AI스마트워크 기말과제',W/2,620,34,C.mut,500,'center');
+    T('※ 해결안 효과는 가정 기반 시뮬레이션이며 현장 A/B 테스트로 검증이 필요합니다.',W/2,690,26,'rgba(148,163,184,.8)',400,'center');
+    ctx.restore()}
+}
+const SCN=[s1,s2,s3,s4,s5,s6];
+function render(t){
+  t=clamp(t,0,DUR-.001);
+  ctx.setTransform(1,0,0,1,0,0);ctx.globalAlpha=1;bg(t);
+  let sc=0;for(let i=0;i<6;i++)if(t>=SC[i])sc=i;
+  const u=t-SC[sc],len=SC[sc+1]-SC[sc];
+  ctx.save();const fa=Math.min(seg(u,0,.5),1-seg(u,len-.5,len));ctx.globalAlpha=sc===0&&u<.5?seg(u,0,.2):(sc===5&&u>len-.5?1:fa);
+  if(sc>0)hdr(t,sc);
+  SCN[sc](u);ctx.restore();ctx.globalAlpha=1;
+  // caption
+  const c=CAPS.find(c=>t>=c[0]&&t<c[1]);
+  if(c){const a=Math.min(seg(t,c[0],c[0]+.4),1-seg(t,c[1]-.3,c[1]));ctx.save();ctx.globalAlpha=a;ctx.font=`500 34px ${FONT}`;
+    const w=Math.min(ctx.measureText(c[2]).width+90,1800);RR(W/2-w/2,968,w,76,38,'rgba(5,8,22,.78)','rgba(255,255,255,.16)',1.5);T(c[2],W/2,1018,34,'#fff',500,'center');ctx.restore()}
+}
+window.renderAt=render;window.DUR=DUR;
+/* ---------- player ---------- */
+const q=new URLSearchParams(location.search);const EMBED=q.has('embed');
+if(q.has('render')){document.body.classList.add('render');render(0)}
+else{
+  const aud=document.getElementById('aud'),play=document.getElementById('play'),mus=document.getElementById('music');
+  if(EMBED){aud.play=()=>Promise.resolve();mus.style.display='none'}
+  let t=0,playing=false,last=0,music=true;
+  const chips=document.getElementById('chips');
+  NAMES.forEach((n,i)=>{const b=document.createElement('button');b.textContent=`${i+1}. ${n}`;b.onclick=()=>seek(SC[i]);chips.appendChild(b)});
+  const mm=s=>Math.floor(s/60)+':'+String(Math.floor(s%60)).padStart(2,'0');
+  function seek(x){t=clamp(x,0,DUR-.01);try{aud.currentTime=t%64}catch(e){}draw()}
+  function draw(){render(t);document.getElementById('bari').style.width=(t/DUR*100)+'%';document.getElementById('time').textContent=mm(t)+' / '+mm(DUR);
+    let sc=0;for(let i=0;i<6;i++)if(t>=SC[i])sc=i;[...chips.children].forEach((b,i)=>b.classList.toggle('on',i===sc))}
+  function loop(now){if(playing){const dt=(now-last)/1000;last=now;t+=dt*parseFloat(document.getElementById('rate').value);if(t>=DUR){t=DUR-.01;pause()}draw()}requestAnimationFrame(loop)}
+  function start(){if(t>=DUR-.05)seek(0);playing=true;last=performance.now();play.textContent='❚❚ 일시정지';if(music){aud.play().catch(()=>{})}}
+  function pause(){playing=false;play.textContent='▶ 재생';aud.pause()}
+  play.onclick=()=>playing?pause():start();
+  document.getElementById('restart').onclick=()=>{seek(0);start()};
+  mus.onclick=()=>{music=!music;mus.classList.toggle('on',music);mus.textContent=music?'♪ 배경음악 켜짐':'♪ 배경음악 꺼짐';if(!music)aud.pause();else if(playing)aud.play().catch(()=>{})};
+  document.getElementById('bar').onclick=e=>{const r=e.currentTarget.getBoundingClientRect();seek((e.clientX-r.left)/r.width*DUR)};
+  document.getElementById('rate').onchange=()=>{aud.playbackRate=parseFloat(document.getElementById('rate').value)};
+  document.addEventListener('keydown',e=>{if(e.code==='Space'){e.preventDefault();play.click()}});
+  window.addEventListener('message',e=>{if(e.data&&e.data.cmd==='pause'&&playing)pause()});
+  document.fonts&&document.fonts.ready.then(draw);draw();requestAnimationFrame(loop);
+}
+</script>
+</body>
+</html>

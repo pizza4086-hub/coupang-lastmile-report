@@ -35,11 +35,14 @@ body.render .wrap>*:not(.stage){display:none}body.render .wrap{padding:0;max-wid
     <button id="restart">⟲ 처음부터</button>
     <label class="note">속도 <select id="rate"><option>0.8</option><option selected>1</option><option>1.25</option></select>×</label>
     <button id="music" class="on">♪ 배경음악 켜짐</button>
+    <button id="narr" class="on">🎙 해설 켜짐</button>
+    <select id="vsel" class="note" title="해설 목소리 선택" style="display:none;max-width:170px"></select>
     <span class="time" id="time">0:00 / 1:02</span>
   </div>
   <div class="chips" id="chips"></div>
   <div class="note">데이터: 쿠팡 PBL P2 라스트마일 배송 20,000건(2026-04-01~06-30). 해결안 효과는 가정값을 둔 모델 기반 시뮬레이션이며 현장 A/B 테스트로 검증이 필요합니다. 배경음악은 직접 합성한 자체 제작 음원입니다.</div>
   <audio id="aud" src="../assets/music.mp3" loop preload="auto"></audio>
+  <audio id="nar" src="narration.mp3" preload="auto"></audio>
 </div>
 <script>
 const W=1920,H=1080,DUR=62;
@@ -267,15 +270,56 @@ else{
   const aud=document.getElementById('aud'),play=document.getElementById('play'),mus=document.getElementById('music');
   const tell=m=>{if(EMBED){try{parent.postMessage({bgm:m},'*')}catch(e){}}};
   let t=0,playing=false,last=0,music=true;
+  /* ---------- 해설 음성: 화면 자막(CAPS)을 그 시간에 맞춰 읽어 줌 ---------- */
+  const nar=document.getElementById('nar'),nb=document.getElementById('narr');
+  let narOn=true,hasFile=false,lastCap=-1,voice=null;
+  const SS=window.speechSynthesis;
+  try{if(localStorage.getItem('narr')==='off')narOn=false}catch(e){}
+  nar.addEventListener('canplaythrough',()=>{hasFile=true});nar.addEventListener('error',()=>{hasFile=false});
+  let K=.19,vsel=null;  // K: 글자당 읽는 시간(초, 속도 1 기준) — 실제로 읽은 시간으로 계속 보정
+  const vs=document.getElementById('vsel');
+  function kvoices(){return SS?SS.getVoices().filter(x=>/^ko/i.test(x.lang)):[]}
+  function pickVoice(){
+    const v=kvoices();if(!v.length)return;
+    let saved='';try{saved=localStorage.getItem('narr_voice')||''}catch(e){}
+    voice=v.find(x=>x.name===saved)||v.find(x=>/SunHi|Natural|Online/i.test(x.name))||v.find(x=>/Heami|InJoon|Yuna|Google/i.test(x.name))||v[0];
+    vs.innerHTML=v.map(x=>`<option value="${x.name}"${x===voice?' selected':''}>${x.name.replace(/Microsoft |Google /,'')}</option>`).join('');
+    vs.style.display=v.length>1?'':'none';
+  }
+  vs.onchange=()=>{const v=kvoices().find(x=>x.name===vs.value);if(v){voice=v;try{localStorage.setItem('narr_voice',v.name)}catch(e){}stopNarr();lastCap=-1;
+    if(SS){const u=new SpeechSynthesisUtterance('이 목소리로 해설합니다.');u.lang='ko-KR';u.voice=v;SS.speak(u)}}};
+  if(SS){pickVoice();SS.onvoiceschanged=pickVoice}
+  function paintN(){nb.classList.toggle('on',narOn);nb.textContent=narOn?'🎙 해설 켜짐':'🎙 해설 꺼짐'}
+  function duck(){aud.volume=(narOn&&playing)?.3:1}
+  function stopNarr(){try{SS&&SS.cancel()}catch(e){}try{nar.pause()}catch(e){}}
+  function speakCap(i){
+    if(!narOn||!playing||hasFile||!SS)return;
+    const c=CAPS[i];
+    const txt=c[2].replace(/(\d+)km/g,'$1킬로미터').replace(/%/g,'퍼센트').replace(/AI/g,'에이아이').replace(/CS/g,'씨에스');
+    const n=c[2].replace(/[\s,.]/g,'').length,avail=Math.max(1.5,c[1]-c[0]);
+    const rate=clamp(n*K/avail,.9,1.7);
+    const u=new SpeechSynthesisUtterance(txt);u.lang='ko-KR';if(voice)u.voice=voice;u.rate=rate;
+    let t0=0;u.onstart=()=>{t0=performance.now()};
+    u.onend=()=>{if(t0){const el=(performance.now()-t0)/1000;K=clamp(.6*K+.4*(el*rate/n),.1,.4)}};
+    SS.speak(u);   // 이전 문장을 끊지 않고 이어서 읽음(대기열)
+  }
+  function narrTick(){
+    if(!narOn||!playing)return;
+    if(hasFile){if(nar.paused){try{nar.currentTime=t;nar.play().catch(()=>{})}catch(e){}}return}
+    const i=CAPS.findIndex(c=>t>=c[0]&&t<c[1]);
+    if(i!==lastCap){lastCap=i;if(i>=0)speakCap(i)}
+  }
+  nb.onclick=()=>{narOn=!narOn;paintN();try{localStorage.setItem('narr',narOn?'on':'off')}catch(e){};if(!narOn)stopNarr();else lastCap=-1;duck()};
+  paintN();
   const chips=document.getElementById('chips');
   NAMES.forEach((n,i)=>{const b=document.createElement('button');b.textContent=`${i+1}. ${n}`;b.onclick=()=>seek(SC[i]);chips.appendChild(b)});
   const mm=s=>Math.floor(s/60)+':'+String(Math.floor(s%60)).padStart(2,'0');
-  function seek(x){t=clamp(x,0,DUR-.01);try{aud.currentTime=t%64}catch(e){}draw()}
+  function seek(x){t=clamp(x,0,DUR-.01);try{aud.currentTime=t%64}catch(e){}lastCap=-1;stopNarr();draw()}
   function draw(){render(t);document.getElementById('bari').style.width=(t/DUR*100)+'%';document.getElementById('time').textContent=mm(t)+' / '+mm(DUR);
     let sc=0;for(let i=0;i<6;i++)if(t>=SC[i])sc=i;[...chips.children].forEach((b,i)=>b.classList.toggle('on',i===sc))}
-  function loop(now){if(playing){const dt=(now-last)/1000;last=now;t+=dt*parseFloat(document.getElementById('rate').value);if(t>=DUR){t=DUR-.01;pause()}draw()}requestAnimationFrame(loop)}
-  function start(){if(t>=DUR-.05)seek(0);playing=true;last=performance.now();play.textContent='❚❚ 일시정지';tell('pause');if(music){aud.play().catch(()=>{})}}
-  function pause(){playing=false;play.textContent='▶ 재생';aud.pause();tell('resume')}
+  function loop(now){if(playing){narrTick();const dt=(now-last)/1000;last=now;t+=dt*parseFloat(document.getElementById('rate').value);if(t>=DUR){t=DUR-.01;pause()}draw()}requestAnimationFrame(loop)}
+  function start(){if(t>=DUR-.05)seek(0);playing=true;last=performance.now();play.textContent='❚❚ 일시정지';tell('pause');lastCap=-1;duck();if(music){aud.play().catch(()=>{})}}
+  function pause(){playing=false;play.textContent='▶ 재생';aud.pause();stopNarr();duck();tell('resume')}
   play.onclick=()=>playing?pause():start();
   document.getElementById('restart').onclick=()=>{seek(0);start()};
   mus.onclick=()=>{music=!music;mus.classList.toggle('on',music);mus.textContent=music?'♪ 배경음악 켜짐':'♪ 배경음악 꺼짐';if(!music)aud.pause();else if(playing)aud.play().catch(()=>{})};
